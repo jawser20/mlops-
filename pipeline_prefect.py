@@ -1,18 +1,13 @@
 import argparse
 import subprocess
 import sys
-import subprocess
-import sys
-from prefect import task, flow
-
 from pathlib import Path
 
 from prefect import flow, task
 
-
 from model_pipeline import (
     prepare_data,
-    train_model,
+    train_and_log,
     evaluate_model,
     save_model,
     load_model,
@@ -134,10 +129,10 @@ def prepare_task():
 
 
 @task(name="Entrainement du modele")
-def train_task(X_train, y_train):
+def train_task(X_train, y_train, X_test, y_test):
     print("Entrainement du modele...")
 
-    return train_model(X_train, y_train)
+    return train_and_log(X_train, y_train, X_test, y_test)
 
 
 @task(name="Sauvegarde du modele")
@@ -172,6 +167,23 @@ def predict_task(model, X_test):
     return predictions
 
 
+@task(name="Lancement API")
+def launch_api():
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8000",
+        ],
+        check=True,
+    )
+
+
 # =====================================
 # FLOW CODE
 # =====================================
@@ -199,9 +211,9 @@ def code_flow():
 def train_flow():
     print("Debut de l'entrainement...")
 
-    X_train, _, y_train, _ = prepare_task()
+    X_train, X_test, y_train, y_test = prepare_task()
 
-    train_task(X_train, y_train)
+    train_task(X_train, y_train, X_test, y_test)
 
     print("Entrainement termine !")
 
@@ -239,8 +251,8 @@ def all_flow():
     # Preparation
     X_train, X_test, y_train, y_test = prepare_task()
 
-    # Entrainement
-    model = train_task(X_train, y_train)
+    # Entrainement + suivi MLflow
+    model = train_task(X_train, y_train, X_test, y_test)
 
     # Sauvegarde
     save_task(model)
@@ -252,6 +264,16 @@ def all_flow():
     predict_task(model, X_test)
 
     print("Pipeline ALL termine !")
+
+
+# =====================================
+# FLOW API
+# =====================================
+
+
+@flow(name="api")
+def api_flow():
+    launch_api()
 
 
 # =====================================
@@ -289,22 +311,10 @@ def main():
 
     elif args.flow == "code":
         code_flow()
+
     elif args.flow == "api":
-        api()
-@task
-def launch_api():
-    subprocess.run([
-        sys.executable,
-        "-m", "uvicorn",
-        "app:app",
-        "--host", "127.0.0.1",
-        "--port", "8000"
-    ], check=True)
+        api_flow()
 
 
-@flow(name="api")
-def api():
-    launch_api()
 if __name__ == "__main__":
     main()
-

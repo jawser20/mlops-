@@ -1,0 +1,18 @@
+import joblib
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+
+MODEL_PATH = "model.joblib"
+app = FastAPI()
+model = joblib.load(MODEL_PATH)
+print("Model loaded from", MODEL_PATH)
+
+
+@app.post("/predict")
+def predict(features: dict):
+    """Prédiction à partir d'un dictionnaire de caractéristiques."""
+    try:
+        df = pd.DataFrame([features])
+        return {"prediction": int(model.predict(df)[0])}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

@@ -1,0 +1,24 @@
+artifact_path: /home/jesser/ml_project/mlruns/1/models/m-68e99eea9cb846699157edf9cc8989c4/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.14.4
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.9.1
+    skops_trusted_types:
+    - sklearn.tree._tree.Tree
+mlflow_version: 3.18.0
+model_id: m-68e99eea9cb846699157edf9cc8989c4
+model_size_bytes: 37832173
+model_uuid: m-68e99eea9cb846699157edf9cc8989c4
+prompts: null
+run_id: 8136eed6f539491bb5a6ef3c59e8e881
+utc_time_created: '2026-12-02 11:30:47.187403'
