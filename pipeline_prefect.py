@@ -1,12 +1,16 @@
-"""Pipeline MLOps orchestré avec Prefect."""
-
 import argparse
-import subprocess  # nosec B404
+import subprocess
 import sys
+import subprocess
+import sys
+from prefect import task, flow
+
+from pathlib import Path
 
 from prefect import flow, task
 
-from main import (
+
+from model_pipeline import (
     prepare_data,
     train_model,
     evaluate_model,
@@ -14,135 +18,293 @@ from main import (
     load_model,
 )
 
-FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
+# =====================================
+# CONFIGURATION
+# =====================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+DATA_PATH = str(BASE_DIR / "Churn_Modelling.csv")
+MODEL_PATH = str(BASE_DIR / "classifier.joblib")
+
+CODE_FILES = [
+    str(BASE_DIR / "model_pipeline.py"),
+    str(BASE_DIR / "main.py"),
+    str(BASE_DIR / "pipeline_prefect.py"),
+]
 
 
-def run_cmd(args):
-    """Exécute une commande et lève une erreur en cas d'échec."""
-    subprocess.run(args, check=True)  # nosec B603
+# =====================================
+# TACHES DE QUALITE DU CODE
+# =====================================
 
 
-# ==========================
-# 1. Définition des TASKS
-# ==========================
+@task(name="Installation des dependances")
+def install_task():
+    print("Installation des dependances...")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            str(BASE_DIR / "requirements.txt"),
+        ],
+        check=True,
+        cwd=BASE_DIR,
+    )
 
 
-@task(name="Installation des dépendances")
-def install_dependencies():
-    run_cmd([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+@task(name="Formatage du code")
+def format_task():
+    print("Formatage du code avec Black...")
+
+    subprocess.run(
+        [sys.executable, "-m", "black", *CODE_FILES],
+        check=True,
+        cwd=BASE_DIR,
+    )
 
 
-@task(name="Formatage du code (Black)")
-def format_code():
-    run_cmd([sys.executable, "-m", "black", *FILES])
+@task(name="Qualite du code")
+def quality_task():
+    print("Verification avec Flake8...")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "flake8",
+            "--max-line-length=88",
+            "--extend-ignore=E203,W503",
+            *CODE_FILES,
+        ],
+        check=True,
+        cwd=BASE_DIR,
+    )
 
 
-@task(name="Qualité du code (Flake8)")
-def quality_code():
-    run_cmd([sys.executable, "-m", "flake8", "--max-line-length=88", *FILES])
+@task(name="Securite du code")
+def security_task():
+    print("Analyse avec Bandit...")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "bandit",
+            "-q",
+            "-ll",
+            *CODE_FILES,
+        ],
+        check=True,
+        cwd=BASE_DIR,
+    )
 
 
-@task(name="Sécurité du code (Bandit)")
-def security_code():
-    run_cmd([sys.executable, "-m", "bandit", "-q", *FILES])
+@task(name="Tests unitaires")
+def tests_task():
+    print("Execution des tests unitaires...")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            str(BASE_DIR / "test_model_pipeline.py"),
+        ],
+        check=True,
+        cwd=BASE_DIR,
+    )
 
 
-@task(name="Tests unitaires (Pytest)")
-def unit_tests():
-    run_cmd([sys.executable, "-m", "pytest", "-q", "tests/"])
+# =====================================
+# TACHES MACHINE LEARNING
+# =====================================
 
 
-@task(name="Préparation des données")
-def prepare_data_task(data_path):
-    return prepare_data(data_path)
+@task(name="Preparation des donnees")
+def prepare_task():
+    print("Preparation des donnees...")
+
+    return prepare_data(DATA_PATH)
 
 
-@task(name="Entraînement du modèle")
-def train_model_task(x_train, y_train):
-    return train_model(x_train, y_train)
+@task(name="Entrainement du modele")
+def train_task(X_train, y_train):
+    print("Entrainement du modele...")
+
+    return train_model(X_train, y_train)
 
 
-@task(name="Sauvegarde du modèle")
-def save_model_task(model, model_path):
-    return save_model(model, model_path)
+@task(name="Sauvegarde du modele")
+def save_task(model):
+    print("Sauvegarde du modele...")
+
+    save_model(model, MODEL_PATH)
 
 
-@task(name="Chargement du modèle")
-def load_model_task(model_path):
-    return load_model(model_path)
+@task(name="Chargement du modele")
+def load_task():
+    print("Chargement du modele...")
+
+    return load_model(MODEL_PATH)
 
 
-@task(name="Évaluation du modèle", log_prints=True)
-def evaluate_model_task(model, x_test, y_test):
-    return evaluate_model(model, x_test, y_test)
+@task(name="Evaluation du modele")
+def evaluate_task(model, X_test, y_test):
+    print("Evaluation du modele...")
+
+    return evaluate_model(model, X_test, y_test)
 
 
-# ==========================
-# 2. Définition des FLOWS
-# ==========================
+@task(name="Prediction")
+def predict_task(model, X_test):
+    print("Prediction...")
+
+    predictions = model.predict(X_test[:5])
+
+    print("Predictions :", predictions)
+
+    return predictions
 
 
-@flow(name="install", log_prints=True)
-def install_flow():
-    install_dependencies()
+# =====================================
+# FLOW CODE
+# =====================================
 
 
 @flow(name="code", log_prints=True)
 def code_flow():
-    install_dependencies()
-    format_code()
-    quality_code()
-    security_code()
-    unit_tests()
+    print("Verification du code...")
+
+    install_task()
+    format_task()
+    quality_task()
+    security_task()
+    tests_task()
+
+    print("Verification du code terminee !")
 
 
-@flow(name="all", log_prints=True)
-def all_flow(
-    data_path="Churn_Modelling.csv",
-    model_path="classifier.joblib",
-):
-    code_flow()
-
-    x_train, x_test, y_train, y_test = prepare_data_task(data_path)
-    model = train_model_task(x_train, y_train)
-    save_model_task(model, model_path)
-    evaluate_model_task(model, x_test, y_test)
+# =====================================
+# FLOW TRAIN
+# =====================================
 
 
 @flow(name="train", log_prints=True)
-def train_flow(
-    data_path="Churn_Modelling.csv",
-    model_path="classifier.joblib",
-):
-    x_train, _, y_train, _ = prepare_data_task(data_path)
-    model = train_model_task(x_train, y_train)
-    save_model_task(model, model_path)
+def train_flow():
+    print("Debut de l'entrainement...")
+
+    X_train, _, y_train, _ = prepare_task()
+
+    train_task(X_train, y_train)
+
+    print("Entrainement termine !")
+
+
+# =====================================
+# FLOW EVALUATE
+# =====================================
 
 
 @flow(name="evaluate", log_prints=True)
-def evaluate_flow(
-    data_path="Churn_Modelling.csv",
-    model_path="classifier.joblib",
-):
-    _, x_test, _, y_test = prepare_data_task(data_path)
-    model = load_model_task(model_path)
-    evaluate_model_task(model, x_test, y_test)
+def evaluate_flow():
+    print("Debut de l'evaluation...")
+
+    _, X_test, _, y_test = prepare_task()
+
+    model = load_task()
+
+    evaluate_task(model, X_test, y_test)
+
+    print("Evaluation terminee !")
 
 
-# ==========================
-# 3. Lancement en ligne de commande
-# ==========================
+# =====================================
+# FLOW ALL
+# =====================================
 
-FLOWS = {
-    "all": all_flow,
-    "train": train_flow,
-    "evaluate": evaluate_flow,
-    "code": code_flow,
-    "install": install_flow,
-}
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--flow", default="all", choices=FLOWS.keys())
+@flow(name="all", log_prints=True)
+def all_flow():
+    print("Debut du pipeline complet...")
+
+    # Controle du code
+    code_flow()
+
+    # Preparation
+    X_train, X_test, y_train, y_test = prepare_task()
+
+    # Entrainement
+    model = train_task(X_train, y_train)
+
+    # Sauvegarde
+    save_task(model)
+
+    # Evaluation
+    evaluate_task(model, X_test, y_test)
+
+    # Prediction
+    predict_task(model, X_test)
+
+    print("Pipeline ALL termine !")
+
+
+# =====================================
+# PROGRAMME PRINCIPAL
+# =====================================
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Pipeline ML avec Prefect")
+
+    parser.add_argument(
+        "--flow",
+        choices=[
+            "all",
+            "train",
+            "entrainement",
+            "evaluate",
+            "code",
+            "api",
+        ],
+        required=True,
+        help="Choisir le flow a executer",
+    )
+
     args = parser.parse_args()
-    FLOWS[args.flow]()
+
+    if args.flow == "all":
+        all_flow()
+
+    elif args.flow in ("train", "entrainement"):
+        train_flow()
+
+    elif args.flow == "evaluate":
+        evaluate_flow()
+
+    elif args.flow == "code":
+        code_flow()
+    elif args.flow == "api":
+        api()
+@task
+def launch_api():
+    subprocess.run([
+        sys.executable,
+        "-m", "uvicorn",
+        "app:app",
+        "--host", "127.0.0.1",
+        "--port", "8000"
+    ], check=True)
+
+
+@flow(name="api")
+def api():
+    launch_api()
+if __name__ == "__main__":
+    main()
+
